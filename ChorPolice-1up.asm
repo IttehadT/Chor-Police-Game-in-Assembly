@@ -201,11 +201,11 @@ roleWords   DB 4,'BABU',0,0,0; Each entry is eight bytes
 seatY       DB 4,9,16,16,9 ;row   each card, 22 col wide
 seatX       DB 29,56,48,10,2 ;col
 rimLeft     DB 35,32,30,29,28,29,30,32,35
-seatBadge   DB 3,'[1]'               ; Brackets -- whole card is clickable
-seatNum     DB 3,'#1 '               ; seat--labels only
-tableMode   DB 0                     ; 0 order, 1 police, 2 challenge, 3 reveal
-seatState   DB 0                     ; level under name
-cardTone    DB 0                     ; Same colour-- every non-selectable seat
+seatBadge   DB 3,'[1]'               ; Brackets  whole card is clickable
+seatNum     DB 3,'#1 '               ; seat labels only
+tableMode   DB 0 ; 0 order, 1 police, 2 challenge, 3 reveal
+seatState   DB 0 ; level under name
+cardTone    DB 0  ; Same colour every non selectable seat
 labelTone   DB 0                     
 cardRow     DB 0
 cardCol     DB 0
@@ -692,130 +692,136 @@ ChGood:
     RET; AL = chosen key
 Choice ENDP
 
-; ------------------- Circular table / Features 2, 3, 4, 5 -------------------
 
-; Draw the navy tabletop between the five seat cards. Each strip has one
-; row and equal margins. The narrow first and last strips round off the oval.
+
+;  Circular table / Features 2, 3, 4, 5 
+
+; draws the round table. It paints nine thin strips
+; one under another, with different widths.
 TableFelt PROC
-    MOV SI, 0
+    MOV SI, 0;strip num, 0 to 8
 TfStrip:
-    MOV CX, SI
-    MOV CH, CL
-    ADD CH, 7                        ; Nine strips occupy rows 7 through 15
-    MOV DH, CH                       ; Start and finish on the same row
-    MOV CL, rimLeft[SI]
+    MOV CX, SI;strip num
+    MOV CH, CL;strip num
+    ADD CH, 7;row = strip + 7,rows7-15
+    MOV DH, CH;Start and finish on the same row
+    MOV CL, rimLeft[SI];left edge
     MOV DL, 79
-    SUB DL, CL                       ; Mirror the left margin about the centre
-    MOV BH, 1Fh                      ; Navy remains the same throughout a round
-    CALL ClearArea
+    SUB DL, CL;to the centre
+    MOV BH, 1Fh;blue
+    CALL ClearArea; print
     INC SI
     CMP SI, 9
     JL TfStrip
     RET
 TableFelt ENDP
 
-; Decide what the viewer may see for seat DI. Never use a secret role to
-; colour an ordinary hidden seat. Only state 6 creates a selectable seat.
+
+
+
+; Decide what the viewer allowed to see for seat DI.
+
 SeatStyle PROC
-    MOV AX, DI
+    MOV AX, DI; AL = seat number
     CMP tableMode, 3
-    JE SsPublic                      ; All roles are public at settlement
+    JE SsPublic; All roles reveal
     CMP AL, babuSeat
-    JE SsPublic
+    JE SsPublic;babu always public
     CMP AL, policeSeat
-    JE SsPublic
-    MOV seatState, 5                 ; Babu sees three identical hidden cards
-    CMP tableMode, 0
-    JE SsDone
-    MOV seatState, 6                 ; Police may select any of those three
+    JE SsPublic;police always public
+    MOV seatState, 5;hidden cards
+    CMP tableMode, 0;babu's order
+    JE SsDone;babu view done
+    MOV seatState, 6; Policecan choose fromhidden
     CMP tableMode, 1
-    JE SsDone
-    MOV seatState, 8                 ; Daroga cannot vote for their own seat
+    JE SsDone;police done
+    MOV seatState, 8;Daroga's page
     CMP AL, darogaSeat
-    JE SsDone
-    MOV seatState, 7                 ; Or repeat the Police accusation
+    JE SsDone;daroga done
+    MOV seatState, 7;is it locked by police?
     CMP AL, policePick
     JE SsDone
-    MOV seatState, 6
+    MOV seatState, 6;lock na hole choose
     RET
 SsPublic:
     MOV AL, roles[DI]
-    MOV seatState, AL
+    MOV seatState, AL;show the real role
 SsDone:
     RET
 SeatStyle ENDP
 
-; Draw the same 22-column name strip for every role. A teal strip with
-; brackets means the player can select this seat. The text underneath also
-; names the action, so players do not have to rely on the colour alone.
-DrawSeat PROC
-    CALL SeatStyle                   ; Decide what this player may see
-    MOV cardTone, 1Fh                ; White on navy for non-interactive names
-    MOV labelTone, 07h               ; Light grey on black for their labels
+;It draws one player's card(22col): number, name and label.
+;If the seat can be chosen, it also
+;makes the card clickable.
+DrawSeat PROC;choose the colours
+    CALL SeatStyle; Decide what this player see
+    MOV cardTone, 1Fh; White on blue for normal
+    MOV labelTone, 07h;grey on black for normal labels
     CMP seatState, 6
-    JNE DsPaint
-    MOV cardTone, 30h                ; Black on teal for selectable names
-    MOV labelTone, 0Bh               ; Bright cyan for the CHOOSE prompt
+    JNE DsPaint;paint the card
+    MOV cardTone, 30h;Black on teal for names
+    MOV labelTone, 0Bh;cyan for the level
 DsPaint:
-    MOV CH, seatY[DI]
-    MOV CL, seatX[DI]
-    MOV DX, CX
-    ADD DL, 21                       ; Paint the name strip across 22 columns
+    MOV CH, seatY[DI];row
+    MOV CL, seatX[DI];left col
+    MOV DX, CX;row and col copy
+    ADD DL, 21;right col=22wide
     MOV BH, cardTone
     CALL ClearArea
     MOV cardRow, CH
     MOV cardCol, CL
-    INC cardCol                      ; Leave one blank cell before the number
+    INC cardCol; Leave one empty col
     MOV AX, DI
-    ADD AL, '1'                      ; Internal seat zero becomes visible seat 1
+    ADD AL, '1';0 =1
     CMP seatState, 6
     JNE DsFixed
-    MOV seatBadge[2], AL
-    ADD DH, 2                        ; Include the label and a row of padding
-    CALL AddZone                     ; Reuse the coordinates used for drawing
+    MOV seatBadge[2], AL;[1]becomes[2], and so on
+    ADD DH, 2;clickable area is 3 rows high
+    CALL AddZone;make clickable
     InkText cardRow, cardCol, cardTone, seatBadge
     JMP DsName
 DsFixed:
-    MOV seatNum[2], AL
+    MOV seatNum[2], AL;#1 becomes#2
     InkText cardRow, cardCol, cardTone, seatNum
 DsName:
-    ADD cardCol, 4                   ; Align each name and label vertically
+    ADD cardCol, 4;name starts after"[2]"and a space
     MOV AX, DI
     SeatName cardRow, cardCol, cardTone, AL
-    INC cardRow
-    RoleText cardRow, cardCol, labelTone, seatState
+    INC cardRow;next row
+    RoleText cardRow, cardCol, labelTone, seatState; role, hidden or choose
     RET
 DrawSeat ENDP
 
-; Draw all five seats and use the centre only for information about the
-; current order. No caption or role changes a seat's position or its colour.
+;draws the complete table: the round shape
+; the five cards and the text in the middle.
 RoundTable PROC
     PUSH SI
     PUSH DI
-    CALL TableFelt
-    MOV DI, 0
+    CALL TableFelt;round shape
+    MOV DI, 0;counter
 RtSeat:
-    CALL DrawSeat
+    CALL DrawSeat; one card
     INC DI
     CMP DI, 5
-    JL RtSeat
-    CMP wantedRole, 5
-    JNE RtOrder
-    InkText 10, 35, 1Bh, sTable
-    InkText 12, 32, 1Fh, sTableAsk
+    JL RtSeat; 5 cards
+    ;the middle text
+    CMP wantedRole, 5; 5 roles, 0-4
+    JNE RtOrder;Babus order done
+    InkText 10, 35, 1Bh, sTable; "FIVE SLIPS"
+    InkText 12, 32, 1Fh, sTableAsk;"Choose a target"
     JMP RtDone
 RtOrder:
     CMP policePick, 5
-    JNE RtAccused
-    InkText 10, 37, 1Bh, sWanted
-    RoleText 12, 80, 1Fh, wantedRole
+    JNE RtAccused;police target locked
+    InkText 10, 37, 1Bh, sWanted; "WANTED"
+    RoleText 12, 80, 1Fh, wantedRole; CHOR or DAKAT
     JMP RtDone
 RtAccused:
     InkText 9, 37, 1Bh, sWanted
     RoleText 11, 80, 1Fh, wantedRole
-    InkText 13, 33, 1Bh, sPick
+    InkText 13, 33, 1Bh, sPick; "Police pick #"
     MOV AL, policePick
-    INC AL
+    INC AL;0-4 =1-5
     DigitAt 13, 46, 1Fh, AL
 RtDone:
     POP DI
@@ -1146,9 +1152,12 @@ DrNext:
     RET
 DrawSlips ENDP
 
-; ============================================================================
+
+
+
+
 ; FEATURE 2   /   BABU GIVES THE ORDER AND POLICE LOCKS AN ACCUSATION
-; ============================================================================
+
 
 ; Show Babu and Police by name. Reset all public choices before drawing the
 ; table so last round's target and accusation cannot appear on this page.
