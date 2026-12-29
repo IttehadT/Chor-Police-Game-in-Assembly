@@ -1,32 +1,15 @@
 ; ============================================================================
 ;                         CHOR POLICE   /   FIVE SLIPS
-;                         CSE341  -  EMU8086  -  EXE
+;                         
 ; ============================================================================
-; Open this file in EMU8086, select Emulate and Run at full speed.
-; One keyboard, five people. Only the named player looks during a private turn.
-; Click a coloured button or type its bracketed key. Click a CHOOSE card or press
-; its number. Use Backspace to edit a name and Enter to save it.
-;
-; Layout of the program
-;   1. Small drawing macros, data, MAIN and shared screen procedures
-;   2. Features 1 to 6 in numerical order. MAIN calls the match controller.
-;   3. Feature 6 calls the other features in the order used during play.
-;
-; Internal seats 0..4 are shown as 1..5. A seat owns its name, score and token.
+
 ; Roles use 0 Babu, 1 Daroga, 2 Police, 3 Dakat, 4 Chor. Value 5 means no pick.
-; A word score uses TWO bytes, so the word offset is seat + seat.
-; All graphics are coloured text cells. No include files or external assets.
-;
-; Lab I/O and approved interrupts
+
 ;   INT 10h  Video mode, text cursor, coloured rectangles and labels
 ;   INT 16h  Keyboard polling and non-echoed key input
 ;   INT 1Ah  BIOS clock ticks used when shuffling the five roles
 ;   INT 33h  Mouse initialization, display and left-click coordinates
 ;   INT 21h  Return to DOS using the supplied lab template
-;
-; Test scope. Two full matches ran as 16-bit machine code after adapting
-; assembler syntax for the test harness. BIOS, mouse and DOS services were
-; simulated. Native EMU8086 compilation and its actual mouse remain unverified.
 ; ============================================================================
 
 .MODEL SMALL
@@ -1200,65 +1183,75 @@ BoFound:
     RET
 BabuOrder ENDP
 
-; Convert a valid seat key to its permanent index and show the name before
-; committing. Both Police and Daroga can go back without changing a score.
+
+
+
+;shows the chosen player's name and asks "are you sure?".
+;It returns L for lock or B for back in AL
+;Police and Daroga both use it.
 ConfirmPick PROC
-    SUB AL, '1'                      ; A human key '1' refers to array slot 0
-    MOV candidate, AL
-    NewPage sConfirm
-    PaintBox 6, 18, 15, 61, 1Fh
+    SUB AL, '1'; key 1=array 0
+    MOV candidate, AL;change the key into a seat number, not finalised
+    
+    ;page for Police or Daroga
+    NewPage sConfirm;"CONFIRM SUSPECT"
+    PaintBox 6, 18, 15, 61, 1Fh; blue box
     CMP tableMode, 1
-    JNE CpDaroga
-    InkText 7, 29, 1Bh, sIsThis
-    KeyBox 19, 19, 3Fh, sLock, 'L'
+    JNE CpDaroga;not police so daroga
+    InkText 7, 29, 1Bh, sIsThis; "Lock this accusation?"
+    KeyBox 19, 19, 3Fh, sLock, 'L'; "[L] Lock in"
     JMP CpName
 CpDaroga:
-    InkText 7, 23, 1Bh, sNewPick
-    KeyBox 19, 17, 3Fh, sSpend, 'L'
-CpName:
-    InkText 10, 26, 1Eh, sPassSeat
+    InkText 7, 23, 1Bh, sNewPick ; "Spend your challenge on this seat?"
+    KeyBox 19, 17, 3Fh, sSpend, 'L' ; "[L] Spend token"
+CpName:;show the suspect and wait
+    InkText 10, 26, 1Eh, sPassSeat; "SEAT"
     MOV AL, candidate
-    INC AL
-    DigitAt 10, 31, 1Eh, AL
-    SeatName 10, 35, 1Fh, candidate
-    InkText 13, 26, 17h, sLooking
-    RoleText 13, 40, 1Eh, wantedRole
-    KeyBox 19, 45, 70h, sBack, 'B'
-    CALL Choice                      ; Return 'L' for lock or 'B' for back
+    INC AL; o-4= 1-5
+    DigitAt 10, 31, 1Eh, AL ; seat number
+    SeatName 10, 35, 1Fh, candidate; name
+    InkText 13, 26, 17h, sLooking; "WANTED ROLE"
+    RoleText 13, 40, 1Eh, wantedRole; CHOR or DAKAT
+    KeyBox 19, 45, 70h, sBack, 'B'; "[B] Back"
+    CALL Choice; al='L' for lock or 'B' for back
     RET
 ConfirmPick ENDP
 
+
+
 ; Police may choose a hidden seat immediately or buy one clue first.
 ; SeatStyle only registers the three legal suspects in this mode. Going back
-; from confirmation preserves the paid clue and never makes a second sale.
+; from confirmation preserves the paid clue
 Investigate PROC
-IvTable:
-    MOV tableMode, 1
-    NewPage sSearch
-    InkText 2, 13, 0Fh, sSearchHelp
-    CALL RoundTable
+IvTable:;draw the page
+    MOV tableMode, 1; Police's page
+    NewPage sSearch; "POLICE INVESTIGATION"
+    InkText 2, 13, 0Fh, sSearchHelp ; "Police, click a teal...
+    CALL RoundTable;drawsthetable,3 hidden clickable
+    
+    ;has a clue been bought
     CMP clueId, 0
-    JNE IvPaid
-    InkText 19, 16, 07h, sNoClue
-    KeyBox 21, 22, 30h, sBuy, 'C'
+    JNE IvPaid; yes
+    InkText 19, 16, 07h, sNoClue;"Pickasuspectorbuyoneclue.."
+    KeyBox 21, 22, 30h, sBuy, 'C';"[C] Buy one clue / 150 points"
     JMP IvChoose
 IvPaid:
-    ClueLine 20, clueId, clueAnswer
-    InkText 22, 22, 07h, sPaid
+    ClueLine 20, clueId, clueAnswer;show the question
+    InkText 22, 22, 07h, sPaid; "Clue used
 IvChoose:
     CALL Choice
     CMP AL, 'C'
-    JNE IvSeat
+    JNE IvSeat;seat num
     CALL BuyClue
-    JMP IvTable
+    JMP IvTable; draw table again
 IvSeat:
-    CALL ConfirmPick
+    CALL ConfirmPick;"Lock this accusation?"
     CMP AL, 'B'
-    JNE IvLock
-    JMP IvTable
+    JNE IvLock;lock
+    JMP IvTable; back,draw table again
 IvLock:
     MOV AL, candidate
-    MOV policePick, AL               ; This is the one and only locked pick
+    MOV policePick, AL;final pick by police
     RET
 Investigate ENDP
 
