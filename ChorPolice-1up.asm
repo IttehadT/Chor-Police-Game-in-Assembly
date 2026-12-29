@@ -299,17 +299,17 @@ sTogether   DB 36,'Everyone can look at the screen now.'
 sOpen       DB 28,'    [V] Reveal all slips    '
 
 ; -------------------- Feature 5 / points and history ------------------------
-basePoints  DW 1000,600,800,400,0    ; Babu, Daroga, Police, Dakat, Chor
-gains       DW 5 dup(0)               ; Signed changes for one round
-totals      DW 5 dup(0)               ; Signed cumulative scores by seat
-numBuffer   DB 7 dup(0)               ; Count, minus sign and up to 5 digits
+basePoints  DW 1000,600,800,400,0   ; Babu, Daroga, Police, Dakat, Chor
+gains       DW 5 dup(0)   ; changes in number for one round
+totals      DW 5 dup(0)   ; total scores by players (seat)
+numBuffer   DB 7 dup(0)   ; Count, minus sign and up to 5 digits
 numLength   DB 0
 numNegative DB 0
 
 ; One history record is 32 bytes. Five records take 160 bytes.
 ;    0..4  roles in seat order       5  wanted role       6  wanted seat
 ;       7  Police pick               8  question          9  answer
-;      10  Daroga pick or 5         11  Daroga seat
+;      10  Daroga pick or 5 (No challenge made)        11  Daroga seat
 ;   12..21 five word gains       22..31 five word totals at that point
 ; historyTop is the next free byte. DI can browse backward separately.
 historyStack DB 160 dup(0)
@@ -343,11 +343,11 @@ sOlder      DB 21,'   [O] Older round   '
 sFirst      DB 11,'First round'
 
 ; ----------------------- Feature 6 / league table ---------------------------
-fixedIDs     DB 0,1,2,3,4             ; Never reordered
+fixedIDs     DB 0,1,2,3,4             ; never reordered, always fixed
 rankOrder    DB 5 dup(0)              ; Disposable copy for sorting
 oldRanks     DB 5 dup(1)
 ranks        DB 5 dup(1)              ; Everybody starts tied at zero points
-movement     DB 5 dup(0)              ; Previous rank - current rank
+movement     DB 5 dup(0)              ; new rank positon change = Previous rank - current rank 
 bestRise     DB 0
 placeNo      DB 0
 lastPoints   DW 0
@@ -1440,12 +1440,13 @@ PtNext:
 PrivateTurns ENDP
 
 ; ============================================================================
-; FEATURE 5   /   POINT SETTLEMENT, PUBLIC REVEAL AND ROUND HISTORY
+; FEATURE 5 -POINT SETTLEMENT, PUBLIC REVEAL AND ROUND HISTORY
 ; ============================================================================
 
-; Start with the five base points. SI walks byte roles, DI walks word gains.
-; The Police result replaces only the two relevant base awards. Finally
+; Start with the five base points. SI walks - BYTE roles, DI walks - WORD gains.
+; The Police result replaces only the two relevant base awards. 
 ; apply the clue fee and the independent challenge to the adjusted values.
+
 SettlePoints PROC
     MOV SI, 0
     MOV DI, 0
@@ -1466,15 +1467,15 @@ StBase:
     MOV AL, policePick
     CMP AL, wantedSeat
     JNE StMiss
-    MOV gains[DI], 0                 ; Police already has the base 800
+    MOV gains[DI], 0                 ; Police already has  base 800
     JMP StFee
 StMiss:
     MOV gains[SI], 0
-    MOV gains[DI], 800               ; Replace the base, never add 800 to it
+    MOV gains[DI], 800               ; Replace the base, never add 800 
 StFee:
     CMP clueId, 0
     JE StChallenge
-    SUB gains[SI], 150               ; A Police miss can therefore earn -150
+    SUB gains[SI], 150               ; Police miss  -150
 StChallenge:
     MOV AL, challenge
     CMP AL, 5
@@ -1483,10 +1484,10 @@ StChallenge:
     MOV AL, challenge
     CMP AL, wantedSeat
     JNE StPenalty
-    ADD gains[BX], 300               ; Correct challenge gives 600 + 300
+    ADD gains[BX], 300               ; Correct challenge = 600 + 300
     JMP StTotals
 StPenalty:
-    SUB gains[BX], 200               ; Incorrect challenge gives 600 - 200
+    SUB gains[BX], 200               ; Incorrect challenge = 600 - 200
 StTotals:
     MOV SI, 0
     MOV CX, 5
@@ -1498,15 +1499,15 @@ StAdd:
     RET
 SettlePoints ENDP
 
-; Push the round summary onto a dedicated array stack. This is separate
-; from the small processor stack used by CALL, RET, PUSH and POP.
+; Push the round summary onto a dedicated array stack. 
+; This is separatefrom the small processor stack used by CALL, RET, PUSH and POP.
 SaveRound PROC
     CMP historyTop, 160
     JL SvRoom
     RET                              ; Five entries already fill the array
 SvRoom:
     LEA BX, historyStack
-    ADD BX, historyTop               ; BX points to the next free record
+    ADD BX, historyTop               ;BX points to the next free record
     MOV SI, 0
 SvRoles:
     MOV AL, roles[SI]
@@ -1543,9 +1544,10 @@ SvScores:
     RET
 SaveRound ENDP
 
-; Render any signed word in AX, right aligned at DH,DL. Work backwards in
-; the buffer because division gives the last digit first. Zero also goes
-; through the loop once, so it displays as 0 instead of an empty space.
+; Render any signed word in AX, right aligned at DH,DL. 
+; Work backwards in the buffer because division gives the last digit first. 
+; 0 also goesthrough the loop once, so it displays as 0 instead of an empty space.
+
 PrintScore PROC
     PUSH CX
     PUSH SI
@@ -1558,11 +1560,11 @@ PrintScore PROC
     NEG AX                           ; DIV uses the unsigned magnitude
 PsMagnitude:
     LEA SI, numBuffer
-    ADD SI, 7                        ; Begin just beyond the final character
+    ADD SI, 7                        ;Begin just beyond the final character
     MOV CX, 10
 PsDigit:
     MOV DX, 0
-    DIV CX                           ; AX = quotient, DX = remainder 0..9
+    DIV CX                           ; AX = RESULT, DX = remainder 0..9
     ADD DL, '0'
     DEC SI
     MOV [SI], DL
@@ -1578,18 +1580,19 @@ PsDigit:
 PsCount:
     DEC SI
     MOV AL, numLength
-    MOV [SI], AL                     ; Same counted format as every label
-    POP DX                           ; Restore the desired rightmost column
+    MOV [SI], AL                     ; same counted format as every label
+    POP DX                           ; restore the desired rightmost column
     INC DL
-    SUB DL, numLength                ; Calculate the first column of the text
+    SUB DL, numLength                ;cvalculate the first column of the text
     CALL PrintLine
     POP SI
     POP CX
     RET
 PrintScore ENDP
 
-; Turn the three hidden cards face up together. A completed round is
-; already stored before anyone can open the scoreboard or the archive.
+; Turn the three hidden cards face up together. 
+; A completed round is already stored before anyone can open the scoreboard or the archive.
+
 RevealTable PROC
     NewPage sReveal
     MOV tableMode, 3
@@ -1599,8 +1602,10 @@ RevealTable PROC
     JNE RvMiss
     InkText 2, 20, 0Bh, sHitLine
     JMP RvButton
+
 RvMiss:
     InkText 2, 19, 0Fh, sMissLine
+
 RvButton:
     KeyBox 21, 29, 30h, sToRecap, 'S'
     CALL Choice
@@ -1608,7 +1613,7 @@ RvButton:
 RevealTable ENDP
 
 ; Set the browsing cursor DI to the newest entry without popping anything.
-; The game calls this only after at least one complete record was saved.
+; the game calls this only after at least one complete record was saved.
 NewestRecord PROC
     LEA DI, historyStack
     ADD DI, historyTop
@@ -1618,8 +1623,8 @@ NewestRecord PROC
     RET
 NewestRecord ENDP
 
-; Read one saved decision from DI. Even an old result uses the wanted
-; player and accusation from THAT round. No active round state is modified.
+; Read one saved decision from DI. 
+; Even an old result uses the wanted player and from THAT round. No active round state is modified.
 RecordVerdict PROC
     DigitAt 0, 72, 1Fh, viewRound
     PaintBox 2, 4, 2, 75, 1Fh
@@ -1643,8 +1648,9 @@ VdMiss:
     RET
 RecordVerdict ENDP
 
-; Print five rows from the record in DI. Each name still comes from the
-; original seat list. BX first indexes bytes, then words for the two scores.
+; Print five rows from the record in DI. Each name still comes from the original seat list. 
+;BX first indexes bytes, then words for the two scores.
+
 RecordScores PROC
     PaintBox 4, 4, 4, 75, 30h
     InkText 4, 7, 3Fh, sSeatCol
@@ -1681,8 +1687,8 @@ RsDone:
     RET
 RecordScores ENDP
 
-; Show the saved clue and challenge after the score rows. A missing
-; challenge is stored as seat 5 internally and is never printed as seat 6.
+; show the saved clue and challenge after the score rows. 
+; a missing challenge is stored as seat 5 internally and is never printed as seat 6.
 RecordExtras PROC
     ClueLine 16, [DI+8], [DI+9]
     InkText 18, 8, 0Eh, sChallengeR
@@ -1718,8 +1724,8 @@ ShowRecord PROC
     RET
 ShowRecord ENDP
 
-; Settle, save and reveal once per round. Reviewing a result later never
-; calls SettlePoints again, so reopening the history cannot award more points.
+; Settle, save and reveal once per round. Reviewing a result later never calls SettlePoints again
+; so reopening the history cannot award more points.
 RoundResult PROC
     CALL SettlePoints
     CALL SaveRound
@@ -1761,9 +1767,11 @@ BrowseHistory ENDP
 ; FEATURE 6   /   FIVE ROUNDS, SIGNED STANDINGS, MOVEMENT AND WINNERS
 ; ============================================================================
 
-; Copy the IDs and previous ranks. Bubble sort ONLY the ID copy. Use JGE,
-; a signed comparison, so a score of -150 really does come below zero.
+; Copy the IDs and previous ranks. Bubble sort ONLY the ID copy. 
+; Used JGE,a signed comparison, so a score of -150 really does come below zero.
 ; Equal scores stay in seat order, which makes tied rows easy to follow.
+
+
 SortSeats PROC
     MOV SI, 0
 SoCopy:
@@ -1798,6 +1806,7 @@ SortSeats ENDP
 ; Assign competition ranks. Example: 900,900,600 gets ranks 1,1,3.
 ; Store rank and movement by permanent seat, not by the sorted row number.
 ; A move from rank 5 to rank 2 is a rise of 3 places.
+
 RankPlayers PROC
     CALL SortSeats
     MOV bestRise, 0
@@ -1833,8 +1842,9 @@ RaSkip:
     RET
 RankPlayers ENDP
 
-; Print the change for the seat in BX. Every player sharing the biggest
-; positive move receives the same highlight, including on the final page.
+; Print the change for the seat in BX. 
+; every player sharing the biggest positive move receives the same highlight, including on the final page.
+
 ShowMovement PROC
     CMP roundNo, 1
     JE SmSame
@@ -1862,8 +1872,8 @@ SmDone:
     RET
 ShowMovement ENDP
 
-; Declare the result above the final table. If the second sorted player
-; also has rank 1, every row marked WINNER shares the top score.
+; Declare the result above the final table. 
+; if the second sorted player also has rank 1, every row marked WINNER shares the top score.
 StandingsTitle PROC
     CMP roundNo, 5
     JE TiFinal
@@ -1885,8 +1895,9 @@ TiTied:
     RET
 StandingsTitle ENDP
 
-; Display one row per sorted ID. Use that ID to fetch the correct name,
-; score and rank. The player and score arrays have never been moved.
+; Display one row per sorted ID. Use that ID to fetch the correct name score and rank.
+; The player and score arrays have never been moved.
+
 StandingsRows PROC
     PaintBox 4, 4, 4, 75, 30h
     InkText 4, 6, 3Fh, sPlaceCol
@@ -1923,8 +1934,8 @@ SbDone:
     RET
 StandingsRows ENDP
 
-; The first round establishes the baseline. Later pages explain the green
-; highlight or report that no rank improved, as appropriate.
+; The first round establishes the baseline. Later pages explain the green highlight or report that no rank improved, as appropriate.
+
 RankNote PROC
     CMP roundNo, 1
     JNE RkLater
@@ -1942,8 +1953,9 @@ RkTie:
     RET
 RankNote ENDP
 
-; Let the players read the history any number of times. Returning from the
-; archive only repaints the standings. Ranks and points are not recomputed.
+; Let the players read the history any number of times. 
+; Returning from the archive only repaints the standings. Ranks and points are not recomputed.
+
 ShowStandings PROC
 SsPage:
     CALL StandingsTitle
@@ -1966,9 +1978,10 @@ SsReturn:
     RET
 ShowStandings ENDP
 
-; Match controller. The seat list and tokens live for the entire game.
-; Every trip through this loop starts with a new shuffle. The fifth result
-; stays visible until Finish, with the full history still available.
+; Main part: Match controller. The seat list and tokens live for the entire game.
+; Every trip through this loop starts with a new shuffle. 
+; The fifth result stays visible until Finish, with the full history still available.
+
 PlayMatch PROC
     MOV roundNo, 1
 PmRound:
