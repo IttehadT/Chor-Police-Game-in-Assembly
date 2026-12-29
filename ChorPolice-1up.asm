@@ -256,17 +256,20 @@ sLock       DB 17,'   [L] Lock in   '
 sSpend      DB 21,'   [L] Spend token   '
 sBack       DB 14,'   [B] Back   '
 
-; ------------------------- Feature 3 / one clue -----------------------------
-clueId      DB 0                     ; 0 none, 1 Babu, 2 Police, 3 odd
-clueAnswer  DB 0                     ; 0 means NO, 1 means YES
-sCluePage   DB 12,'BUY ONE CLUE'
+; Feature 3 / one clue 
+clueId      DB 0                     ; 0=none, 1=Babu, 2=Police, 3=odd
+clueAnswer  DB 0                     ; 0=NO, 1=YES
+; BuyClue screen
+sCluePage   DB 12,'BUY ONE CLUE'    
 sClueIntro  DB 41,'Ask one question about the wanted player.'
 sCluePrice  DB 50,'Choose a question to pay 150 points at settlement.'
 sClueCost   DB 64,'The fee applies even after a miss. Your score can go below zero.'
+; BuyClue buttons
 sAskA       DB 38,'  [1]  Are they next to Babu?         '
 sAskB       DB 38,'  [2]  Are they next to Police?       '
 sAskC       DB 38,'  [3]  Are they in an odd seat?       '
 sNoCharge   DB 29,'   [B] Back without buying   '
+; PrintClue receipt
 sClueUsed   DB 10,'CLUE  -150'
 sNearA      DB 25,'Wanted seat next to Babu?'
 sNearB      DB 27,'Wanted seat next to Police?'
@@ -276,17 +279,20 @@ sNo         DB 5,' NO  '
 sPaid       DB 37,'Clue used. Choose a highlighted seat.'
 sDidNotBuy  DB 26,'CLUE        None purchased'
 
-; ---------------------- Feature 4 / private challenge -----------------------
-tokenSpent  DB 5 dup(0)              ; One flag per seat, initialized once
-challenge   DB 5                     ; No challenge this round until confirmed
+; Feature 4 / private challenge
+tokenSpent  DB 5 dup(0)              ; per seat (0=unused, 1=used)
+challenge   DB 5                     ; seat 0..4, 5=none
+; PassOnly screen
 sPrivate    DB 12,'PRIVATE TURN'
 sNeutral    DB 22,'Your turn is complete.'
 sPassKey    DB 16,'    [P] Pass    '
 sSpent      DB 48,'You have already used your challenge this match.'
+; OfferChallenge screen
 sChallenge  DB 16,'DAROGA CHALLENGE'
 sOffer      DB 56,'Choose a different suspect or keep your challenge token.'
 sRisk       DB 51,'Correct +300     Wrong -200     One token per match'
 sHold       DB 31,'    [P] Pass and keep token    '
+; Gather screen
 sGather     DB 11,'ALL PLAYERS'
 sAllHere    DB 33,'All three private turns are over.'
 sTogether   DB 36,'Everyone can look at the screen now.'
@@ -1255,45 +1261,42 @@ IvLock:
     RET
 Investigate ENDP
 
-; ============================================================================
 ; FEATURE 3   /   OPTIONAL TRUTHFUL CLUE FOR 150 POINTS
-; ============================================================================
 
-; On a five-seat ring neighbours differ by 1 or by 4. For example the
-; distance from internal seat 0 to 4 is 4, so human seats 1 and 5 touch.
-; BL holds the reference seat. Leave the answer in clueAnswer.
+; checks if wantedSeat sits next to reference seat BL on the 5 seat circle.
+; output: clueAnswer=1 yes or 0 no.
 NextToSeat PROC
-    MOV AL, wantedSeat
-    SUB AL, BL
-    CMP AL, 0
+    MOV AL, wantedSeat  ;target seat id
+    SUB AL, BL ;signed range -4 to +4
+    CMP AL, 0 ; negative check
     JGE NtDistance
     NEG AL                           ; Absolute distance in the fixed seating
 NtDistance:
-    MOV clueAnswer, 1
-    CMP AL, 1
+    MOV clueAnswer, 1 ; default yes
+    CMP AL, 1  ; distance 1=direct side by side neighbours
     JE NtDone
-    CMP AL, 4
+    CMP AL, 4   ;distance 4=circular wrap-around neighbours
     JE NtDone
     MOV clueAnswer, 0
 NtDone:
     RET
 NextToSeat ENDP
 
-; Only the three question buttons buy anything. Back is free. Store the
-; chosen question as the receipt, then apply its fee once in Feature 5.
+; shows the clue menu and records Q1/Q2/Q3 + its YES/NO answer.
+; does NOT deduct 150 here Feature 5 reads clueId later to apply the fee once.
 BuyClue PROC
     CMP clueId, 0
     JE BcMenu
     RET                              ; A second call cannot buy another clue
 BcMenu:
-    NewPage sCluePage
+    NewPage sCluePage ;clears screen
     InkText 3, 19, 0Fh, sClueIntro
     InkText 5, 15, 0Eh, sCluePrice
     KeyBox 8, 21, 1Fh, sAskA, '1'
     KeyBox 11, 21, 1Fh, sAskB, '2'
     KeyBox 14, 21, 1Fh, sAskC, '3'
-    InkText 17, 8, 07h, sClueCost
-    KeyBox 20, 26, 70h, sNoCharge, 'B'
+    InkText 17, 8, 07h, sClueCost  ; warns player the -150
+    KeyBox 20, 26, 70h, sNoCharge, 'B' ;[B] as a free exit button
     CALL Choice
     CMP AL, 'B'
     JE BcDone
@@ -1319,20 +1322,20 @@ BcDone:
     RET
 BuyClue ENDP
 
-; Reusable clue receipt. AL is the question, AH the saved answer and DH the
-; display row. Save both values because a video call temporarily uses AX.
+; reusable receipt renderer called via ClueLine macro in F2 Investigate & F5 history/recap.
+; Inputs: AL = clueId (0..3), AH = clueAnswer (0/1), DH = row to print on.
 PrintClue PROC
-    PUSH BX
+    PUSH BX  ; temp bx
     MOV BX, AX
     CMP BL, 0
     JNE PcPaid
-    InkText DH, 8, 07h, sDidNotBuy
+    InkText DH, 8, 07h, sDidNotBuy  ; 'none purchased'
     JMP PcEnd
 PcPaid:
-    InkText DH, 8, 0Bh, sClueUsed
+    InkText DH, 8, 0Bh, sClueUsed ;print "CLUE  -150"
     CMP BL, 1
     JNE PcOfficer
-    InkText DH, 22, 0Fh, sNearA
+    InkText DH, 22, 0Fh, sNearA  ;q1: seat next to babu
     JMP PcAnswer
 PcOfficer:
     CMP BL, 2
@@ -1353,38 +1356,35 @@ PcEnd:
     RET
 PrintClue ENDP
 
-; ============================================================================
 ; FEATURE 4   /   THREE PRIVATE TURNS AND DAROGA'S ONE MATCH TOKEN
-; ============================================================================
 
-; A non-Daroga player gets only the neutral prompt. Daroga sees the same
-; button if this permanent seat has already spent its token in an earlier deal.
+; shows a dummy pass screen to Chor/Dakat, or a spent-token notice to Daroga
+; if their permanent seat already used its challenge in an earlier round.
 PassOnly PROC
-    NewPage sPrivate
-    PaintBox 8, 13, 12, 66, 1Fh
+    NewPage sPrivate   ; clears screen
+    PaintBox 8, 13, 12, 66, 1Fh ; same blue box size
     MOV AL, currentSeat
     CMP AL, darogaSeat
     JE PoSpent
     InkText 10, 29, 1Fh, sNeutral
     JMP PoButton
 PoSpent:
-    InkText 10, 16, 1Fh, sSpent
+    InkText 10, 16, 1Fh, sSpent ;daroga-why no challenge
 PoButton:
     KeyBox 17, 32, 3Fh, sPassKey, 'P'
-    CALL Choice
+    CALL Choice  ; wait until [p] pressed
     RET
 PassOnly ENDP
 
-; Only the real Daroga reaches this procedure. Table mode 2 blocks Babu,
-; Police, Daroga and the Police pick. If Police picked Daroga, the two other
-; hidden seats are both legal. No token is lost on Back or Pass.
+; Shown ONLY to Daroga when their seat's challenge token is still 0 (unused).
+; Does NOT announce win/loss or apply +300/-200; Feature 5 settles it later.
 OfferChallenge PROC
 OcTable:
-    MOV tableMode, 2
+    MOV tableMode, 2  ;seatstyle in roundtable
     NewPage sChallenge
-    InkText 2, 12, 0Fh, sOffer
+    InkText 2, 12, 0Fh, sOffer ;print prompt
     CALL RoundTable
-    InkText 19, 15, 07h, sRisk
+    InkText 19, 15, 07h, sRisk  ;reminds Daroga of +300/-200/one token per match
     KeyBox 21, 25, 30h, sHold, 'P'
     CALL Choice
     CMP AL, 'P'
@@ -1395,7 +1395,7 @@ OcTable:
     JMP OcTable
 OcSpend:
     MOV AL, candidate
-    MOV challenge, AL                ; Save the choice, but keep it private
+    MOV challenge, AL ;save the choice for feature 5
     MOV BH, 0
     MOV BL, darogaSeat
     MOV tokenSpent[BX], 1            ; Index by seat, never by current role
@@ -1403,10 +1403,10 @@ OcDone:
     RET
 OfferChallenge ENDP
 
-; Always visit the three hidden seats in their original clockwise order.
-; Do not announce whether a token was used until the public result.
+; visits all 3 hidden seats in clockwise order so outsiders cannot spot Daroga
+; only clears this round's challenge guess
 PrivateTurns PROC
-    MOV challenge, 5                 ; Only clear this round's pending guess
+    MOV challenge, 5; reset pending guess to 5(none)never clearing tokenSpent
     MOV currentSeat, 0
 PtLoop:
     MOV AL, currentSeat
@@ -1414,28 +1414,28 @@ PtLoop:
     JE PtNext
     CMP AL, policeSeat
     JE PtNext
-    CALL PrivateHandoff              ; Ready is identical for all three seats
-    MOV BH, 0
-    MOV BL, currentSeat
+    CALL PrivateHandoff; [R] i am ready
+    MOV BH, 0 ;zero bh before using bx as array index into tokenSpent
+    MOV BL, currentSeat  ; bx=current hidden player's permanent seat
     CMP BL, darogaSeat
     JNE PtNeutral
     CMP tokenSpent[BX], 0
     JNE PtNeutral
-    CALL OfferChallenge
+    CALL OfferChallenge ;daroga challenge table
     JMP PtHide
 PtNeutral:
     CALL PassOnly
 PtHide:
-    PaintBox 0, 0, 24, 79, 07h       ; Erase private text before the next turn
+    PaintBox 0, 0, 24, 79, 07h;wipe entire 80x25 screen black before handing over the keyboard
 PtNext:
-    INC currentSeat
+    INC currentSeat  ;move clockewise to next next seat
     CMP currentSeat, 5
     JL PtLoop
-    NewPage sGather                  ; Let all five gather before opening slips
+    NewPage sGather    ;buffer screen        
     InkText 9, 24, 0Bh, sAllHere
     InkText 11, 22, 0Fh, sTogether
     KeyBox 16, 26, 3Fh, sOpen, 'V'
-    CALL Choice
+    CALL Choice ; hold screen
     RET
 PrivateTurns ENDP
 
