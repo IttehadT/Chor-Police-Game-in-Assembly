@@ -1161,33 +1161,42 @@ DrawSlips ENDP
 
 ; Show Babu and Police by name. Reset all public choices before drawing the
 ; table so last round's target and accusation cannot appear on this page.
-BabuOrder PROC
-    MOV wantedRole, 5
-    MOV policePick, 5
-    MOV clueId, 0
-    MOV clueAnswer, 0
-    MOV tableMode, 0                 ; Three concealed seats, no seat buttons
-    NewPage sOrder
-    InkText 2, 21, 0Fh, sOrderHelp
-    CALL RoundTable
-    KeyBox 21, 15, 30h, sChor, 'C'
-    KeyBox 21, 43, 30h, sDakat, 'D'
-    CALL Choice
-    MOV wantedRole, 3                ; Dakat
+
+
+BabuOrder PROC;forget last round's choices///////Refresh
+    MOV wantedRole, 5; no wanted
+    MOV policePick, 5;no pick
+    MOV clueId, 0;no clue
+    MOV clueAnswer, 0;no answer
+    MOV tableMode, 0;Babupage,hidden cards not clickable
+    
+    ;draw the page
+    NewPage sOrder; "BABU GIVES THE ORDER"
+    InkText 2, 21, 0Fh, sOrderHelp;"Babu, tell Police which role to catch."
+    CALL RoundTable;table and five cards
+    KeyBox 21, 15, 30h, sChor, 'C'; "[C] Catch Chor"
+    KeyBox 21, 43, 30h, sDakat, 'D'; "[D] Catch Dakat"
+    
+    
+    ;save Babu's choice
+    CALL Choice;AL ='C'or'D'
+    MOV wantedRole, 3; Dakat
     CMP AL, 'D'
     JE BoLocate
-    MOV wantedRole, 4                ; Chor
+    MOV wantedRole, 4; Chor
+    
+;finding the wanted player's seat    
 BoLocate:
-    MOV SI, 0
+    MOV SI, 0;seat0
     MOV AL, wantedRole
 BoSearch:
-    CMP roles[SI], AL
+    CMP roles[SI], AL; seat against role
     JE BoFound
-    INC SI
-    JMP BoSearch                     ; The shuffled deck contains each role
+    INC SI;try next seat
+    JMP BoSearch
 BoFound:
-    MOV AX, SI
-    MOV wantedSeat, AL               ; Save the exact target, never both roles
+    MOV AX, SI; al = seatnum
+    MOV wantedSeat, AL;save seat num
     RET
 BabuOrder ENDP
 
